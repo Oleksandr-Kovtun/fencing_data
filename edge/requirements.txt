@@ -1,6 +1,7 @@
 # Debian / Raspberry Pi OS (Bookworm blocks system-wide pip, PEP 668):
-#   sudo apt install python3-flask python3-serial
+#   sudo apt install python3-flask python3-serial python3-websocket
 # Or in a virtualenv:
 #   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 flask>=2.0
 pyserial>=3.5
+websocket-client>=0.57

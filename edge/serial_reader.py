@@ -23,7 +23,7 @@ try:
 except ImportError:
     PYSERIAL_OK = False
 
-from parser import parse_raw_frame
+from fma_parser import parse_raw_frame
 from state import CompetitionState
 from config import Config
 
@@ -253,6 +253,13 @@ class SerialReader:
                 self._state.set_connected(False, self._port_name, reconnecting=True)
                 stop.wait(self._cfg.RECONNECT_DELAY)
 
+        # close() may arrive before the first iteration: the port handed
+        # over by open() must not leak
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
         log.info("Reader thread stopped")
 
     def _read_loop(self, ser: "serial.Serial", stop: threading.Event):

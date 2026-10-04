@@ -24,7 +24,7 @@ a:hover{text-decoration:underline}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
 .field{display:flex;flex-direction:column;gap:4px}
 .field label{font-size:11px;color:var(--muted)}
-select,input[type=text]{
+select,input[type=text],input[type=password]{
   background:var(--surf2);border:1px solid var(--border);border-radius:7px;
   color:var(--text);font-size:13px;padding:7px 10px;outline:none;
   font-family:var(--mono);transition:border-color .15s;min-width:130px;
@@ -55,6 +55,9 @@ button:disabled{opacity:.4;cursor:default}
 .status-msg{font-size:12px;min-height:18px;margin:8px 0}
 .status-msg.ok{color:var(--green)}
 .status-msg.err{color:var(--red)}
+.field-err{font-size:11px;color:var(--red);min-height:14px}
+.hint{font-size:11px;color:var(--muted)}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
 .stat{background:var(--surf2);border:1px solid var(--border);border-radius:8px;padding:10px 14px}
 .stat-label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:3px}
@@ -161,6 +164,52 @@ pre{background:#050709;border:1px solid var(--border);border-radius:8px;
     </div>
   </div>
   <div class="status-msg" id="serialMsg"></div>
+</div>
+
+<!-- Relay (internet uplink) + settings (fma21.env) -->
+<div class="card">
+  <div class="sec-title">Internet relay (Render) &amp; settings</div>
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+    <span class="pill" id="uplinkPill"><span class="dot off"></span>—</span>
+    <a id="uplinkView" target="_blank" style="display:none">Open public scoreboard &#8599;</a>
+  </div>
+  <div class="status-msg" id="uplinkMsg"></div>
+
+  <form id="settingsForm" autocomplete="off" onsubmit="saveSettings(event)">
+    <div class="row">
+      <div class="field" style="max-width:140px">
+        <label for="setPiste">Piste ID</label>
+        <input type="text" id="setPiste" maxlength="32" placeholder="1" style="min-width:0">
+        <div class="field-err" id="errPiste"></div>
+      </div>
+      <div class="field" style="flex:1;min-width:240px">
+        <label for="setUrl">Relay address</label>
+        <input type="text" id="setUrl" placeholder="https://fma21-relay.onrender.com">
+        <div class="field-err" id="errUrl"></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1;min-width:240px">
+        <label for="setToken">Relay token (RELAY_TOKEN from Render)</label>
+        <input type="password" id="setToken" placeholder="not set">
+        <div class="field-err" id="errToken"></div>
+      </div>
+      <div class="field" style="flex:1;min-width:200px">
+        <label for="setPort">Serial port for auto-connect at startup</label>
+        <input type="text" id="setPort" list="portList" placeholder="/dev/ttyACM0">
+        <datalist id="portList"></datalist>
+        <div class="field-err" id="errPort"></div>
+      </div>
+    </div>
+    <div class="row" style="align-items:center">
+      <label class="check"><input type="checkbox" id="setEnabled"> Send live data to the relay</label>
+    </div>
+    <div class="row" style="align-items:center">
+      <button class="btn-primary" type="submit" id="btnSaveSettings">&#10003; Save &amp; apply</button>
+      <span class="status-msg" id="settingsMsg" style="margin:0"></span>
+    </div>
+    <div class="hint" id="settingsFile"></div>
+  </form>
 </div>
 
 <!-- Live stats -->
@@ -282,7 +331,9 @@ async function refreshPorts() {
   if(!data.ports||data.ports.length===0){
     sel.innerHTML='<option value="">— no ports found —</option>'; return;
   }
+  const dl=$('portList'); dl.innerHTML='';
   data.ports.forEach(p=>{
+    const d=document.createElement('option'); d.value=p.device; dl.appendChild(d);
     const o=document.createElement('option');
     o.value=p.device;
     o.textContent=(p.likely_rs485?'* ':'') + p.device + ' — ' + p.description;
@@ -336,12 +387,92 @@ function connectSSE() {
   es.onerror=()=>{ es.close(); setTimeout(connectSSE,3000); };
 }
 
+function setUplink(u) {
+  const pill=$('uplinkPill'), msg=$('uplinkMsg'), view=$('uplinkView');
+  if(!u.enabled){
+    pill.className='pill';
+    pill.innerHTML='<span class="dot off"></span>Off';
+    msg.textContent=u.last_error||''; msg.className='status-msg';
+    view.style.display='none';
+    return;
+  }
+  pill.className='pill'+(u.connected?' ok':'');
+  pill.innerHTML='<span class="dot '+(u.connected?'on':'off')+'"></span>';
+  pill.append((u.connected?'Online':'Connecting…')+' · piste '+u.piste);
+  msg.textContent=u.connected ? 'Sent '+u.messages_sent+' messages' : (u.last_error||'');
+  msg.className='status-msg'+(u.connected?' ok':(u.last_error?' err':''));
+  // wss://host/ingest → https://host/piste/<id>
+  const m=u.url.match(/^ws(s?):\/\/([^/]+)/);
+  if(m){ view.href='http'+m[1]+'://'+m[2]+'/piste/'+encodeURIComponent(u.piste); view.style.display=''; }
+}
+
+const SETTINGS_ERR = {piste_id:'errPiste', relay_url:'errUrl', relay_token:'errToken', serial_port:'errPort'};
+
+function fillSettings(s) {
+  $('setPiste').value   = s.piste_id || '';
+  $('setUrl').value     = s.relay_url || '';
+  $('setPort').value    = s.serial_port || '';
+  $('setEnabled').checked = !!s.uplink_enabled;
+  $('setToken').value   = '';
+  $('setToken').placeholder = s.token_set
+    ? 'saved' + (s.token_hint ? ' (…' + s.token_hint + ')' : '') + ' — leave empty to keep'
+    : 'not set';
+  $('settingsFile').textContent = 'Stored in ' + s.file + (s.writable ? '' : ' — NOT WRITABLE by the service user');
+  $('settingsFile').style.color = s.writable ? '' : 'var(--red)';
+}
+
+async function loadSettings() {
+  try {
+    const res = await fetch('/api/settings');
+    if (res.ok) fillSettings(await res.json());
+  } catch(_) {}
+}
+
+async function saveSettings(ev) {
+  ev.preventDefault();
+  Object.values(SETTINGS_ERR).forEach(id => $(id).textContent = '');
+  const msg = $('settingsMsg');
+  msg.textContent = 'Saving…'; msg.className = 'status-msg';
+  $('btnSaveSettings').disabled = true;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        piste_id:       $('setPiste').value.trim(),
+        relay_url:      $('setUrl').value.trim(),
+        relay_token:    $('setToken').value.trim(),
+        serial_port:    $('setPort').value.trim(),
+        uplink_enabled: $('setEnabled').checked,
+      }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      fillSettings(data.settings);
+      setUplink(data.uplink);
+      msg.textContent = 'Saved and applied'; msg.className = 'status-msg ok';
+      logLine('serial', 'Settings saved: piste ' + data.settings.piste_id);
+    } else {
+      const errs = data.errors || {};
+      for (const [k, v] of Object.entries(errs)) {
+        if (SETTINGS_ERR[k]) $(SETTINGS_ERR[k]).textContent = v;
+      }
+      msg.textContent = errs._ || 'Not saved: check the fields'; msg.className = 'status-msg err';
+    }
+  } catch(e) {
+    msg.textContent = 'Network error'; msg.className = 'status-msg err';
+  }
+  $('btnSaveSettings').disabled = false;
+}
+
 async function pollStats() {
   try{
     const res=await fetch('/api/serial/status');const s=await res.json();
     setConnected(s.connected,s.port,s.reconnecting);
     $('statFrames').textContent=s.frames_received;
     $('statErrors').textContent=s.parse_errors;
+    const u=await (await fetch('/api/uplink/status')).json();
+    setUplink(u);
   }catch(_){}
   setTimeout(pollStats,2000);
 }
@@ -349,6 +480,7 @@ async function pollStats() {
 (async()=>{
   await refreshPorts();
   await loadNames();
+  await loadSettings();
   connectSSE();
   pollStats();
 })();

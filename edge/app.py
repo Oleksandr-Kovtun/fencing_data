@@ -1,47 +1,58 @@
 """
-app.py — FMA21 Fencing Scoreboard Server
-=========================================
-Raspberry Pi 3 + Uhlmann FMA21 via USB-RS485 adapter.
+app.py — FMA21 edge server (Raspberry Pi)
+==========================================
+Raspberry Pi + Uhlmann FMA21 via USB-RS485 adapter.
 
-Project layout:
-    fma21_server/
-    ├── app.py                  ← this file
-    ├── config.py               ← settings (port, baudrate, etc.)
-    ├── parser.py               ← MTS600V2 protocol parser
-    ├── serial_reader.py        ← background RS485 reader thread
-    ├── state.py                ← global competition state
-    ├── templates/
-    │   ├── index.html          ← scoreboard (real-time, SSE)
-    │   └── admin.html          ← admin panel
-    └── static/
+Reads the FMA21, serves the scoreboard on the local network, and pushes
+the live state to the remote relay (Render) through uplink.py so it can be
+viewed from anywhere.
 
-Endpoints:
+Layout (repository root):
+    edge/                   ← this server, runs on the Pi
+    │   ├── app.py
+    │   ├── config.py       ← settings; uplink settings via /etc/fma21.env
+    │   ├── fma_parser.py   ← MTS600V2 protocol parser
+    │   ├── serial_reader.py← background RS485 reader thread
+    │   ├── state.py        ← competition state + athlete names
+    │   ├── uplink.py       ← WebSocket push to the relay
+    │   └── templates/admin.html
+    ├── relay/              ← public server on Render
+    └── web/scoreboard.html ← scoreboard page shared by edge and relay
+
+Endpoints (local network only):
     GET  /                  → scoreboard (hall display / OBS)
-    GET  /admin             → admin panel (port config, raw log)
-    GET  /api/state         → current state as JSON (for titling station)
+    GET  /admin             → admin panel (port config, names, raw log)
+    GET  /api/state         → current state as JSON
     GET  /api/stream        → SSE stream of state updates (EventSource)
+    GET  /api/names         → athlete names
+    POST /api/names         → set athlete names (also pushed to the relay)
     GET  /api/ports         → list of available RS485/USB ports
     POST /api/serial/open   → open serial port
     POST /api/serial/close  → close serial port
     GET  /api/serial/status → connection status
+    GET  /api/uplink/status → relay connection status
+    GET  /api/settings      → piste id, relay URL, serial port (token masked)
+    POST /api/settings      → save them to fma21.env and apply immediately
 
-Running on Raspberry Pi:
-    sudo apt install python3-flask python3-serial
+Running on Raspberry Pi (Debian):
+    sudo apt install python3-flask python3-serial python3-websocket
     python3 app.py
 
     Or via systemd (recommended):
     sudo systemctl start fma21
 """
 
-from flask import Flask, render_template, request, jsonify, Response
+from flask import Flask, render_template, request, jsonify, Response, send_file
+import os
 import json
 import time
 import logging
 
+import settings
 from config import Config
 from state import competition_state
 from serial_reader import SerialReader
-from parser import parse_raw_frame
+from uplink import Uplink
 
 # ── Logging ──────────────────────────────────────────────────────
 logging.basicConfig(
@@ -58,6 +69,12 @@ cfg = Config()
 # ── Serial Reader (singleton) ────────────────────────────────────
 reader = SerialReader(cfg, competition_state)
 
+# ── Uplink to the relay (singleton) ──────────────────────────────
+uplink = Uplink(cfg, competition_state)
+
+SCOREBOARD_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               os.pardir, "web", "scoreboard.html")
+
 
 # ════════════════════════════════════════════════════════════════
 # Pages
@@ -72,7 +89,7 @@ def scoreboard():
       - any browser on the local network
     Updates in real time via SSE (no page reload needed).
     """
-    return render_template("index.html")
+    return send_file(SCOREBOARD_HTML, max_age=0)
 
 
 @app.route("/admin")
@@ -92,33 +109,17 @@ def api_state():
     """
     Current competition state as JSON.
 
-    Example response:
+    Example response (abridged; flat titling-station schema):
     {
-      "ts": 1716550000.123,
-      "connected": true,
-      "timer": {
-        "display": "02:45",
-        "minutes": "02",
-        "seconds": "45",
-        "running": true
-      },
-      "score": {
-        "left":  "003",
-        "right": "001"
-      },
-      "cards": {
-        "left":  {"yellow": 1, "red": 0},
-        "right": {"yellow": 0, "red": 0}
-      },
-      "lamps": {
-        "red":         {"on": false, "value": "0"},
-        "green":       {"on": true,  "value": "1"},
-        "white":       {"on": false, "value": "0"},
-        "small_white": {"on": false, "value": "0"}
-      },
-      "priority": "L",
-      "period":   "1",
-      "raw_hex":  "01 14 52 31 ..."
+      "ts": 1716550000.123, "connected": true, "port": "/dev/ttyACM0",
+      "m1_lights_red": "0", "m1_lights_green": "1",
+      "m1_lights_white_right": "0", "m1_lights_white_left": "0",
+      "m2_timer_status": "R", "m2_timer_mm": " 2", "m2_timer_ss": "45",
+      "m3_score_right": "001", "m3_score_left": "003",
+      "m3_yellow_card_left": " 1", "m3_red_card_left": " 0", ...
+      "m3_period": "1",
+      "piste": "3", "timer_running": true, "timer_display": "2:45",
+      "names": {"left_name": "LEFT", "left_nat": "", "right_name": "RIGHT", "right_nat": ""}
     }
 
     The titling station can poll this endpoint every 100-500 ms
@@ -183,38 +184,27 @@ def _sse(event: str, data: dict) -> str:
 
 
 # ════════════════════════════════════════════════════════════════
-# In-memory athlete names store
+# Athlete names (kept in competition_state, so they reach the relay too)
 # ════════════════════════════════════════════════════════════════
-
-_athlete_names = {
-    "left_name":  "LEFT",
-    "left_nat":   "",
-    "right_name": "RIGHT",
-    "right_nat":  "",
-}
-
 
 @app.route("/api/names", methods=["GET"])
 def api_names_get():
     """Return current athlete names."""
-    return jsonify(_athlete_names)
+    return jsonify(competition_state.get_names())
 
 
 @app.route("/api/names", methods=["POST"])
 def api_names_set():
     """
-    Set athlete names and broadcast to all SSE clients (scoreboard updates live).
+    Set athlete names; scoreboards (local and remote) update live.
     Body (JSON):
         {"left_name": "Joppich", "left_nat": "GER", "right_name": "Ganeev", "right_nat": "RUS"}
     """
     body = request.get_json(force=True) or {}
-    if "left_name"  in body: _athlete_names["left_name"]  = body["left_name"]
-    if "left_nat"   in body: _athlete_names["left_nat"]   = body["left_nat"]
-    if "right_name" in body: _athlete_names["right_name"] = body["right_name"]
-    if "right_nat"  in body: _athlete_names["right_nat"]  = body["right_nat"]
-    competition_state.broadcast("names", dict(_athlete_names))
-    log.info("Names updated: %s", _athlete_names)
-    return jsonify({"ok": True, **_athlete_names})
+    names = competition_state.set_names(**body)
+    log.info("Names updated: %s", names)
+    return jsonify({"ok": True, **names})
+
 
 # ════════════════════════════════════════════════════════════════
 # API — serial port control
@@ -277,6 +267,84 @@ def api_serial_status():
     return jsonify(reader.status())
 
 
+@app.route("/api/uplink/status")
+def api_uplink_status():
+    """Return the relay (Render) connection status."""
+    return jsonify(uplink.status())
+
+
+# ════════════════════════════════════════════════════════════════
+# API — settings (fma21.env)
+# ════════════════════════════════════════════════════════════════
+
+def _effective_settings() -> dict:
+    return {
+        "FMA21_PISTE_ID":       cfg.PISTE_ID,
+        "FMA21_RELAY_URL":      cfg.RELAY_URL,
+        "FMA21_RELAY_TOKEN":    cfg.RELAY_TOKEN,
+        "FMA21_SERIAL_PORT":    cfg.SERIAL_PORT,
+        "FMA21_UPLINK_ENABLED": "1" if cfg.UPLINK_ENABLED else "0",
+    }
+
+
+def _settings_view() -> dict:
+    """Settings for the admin page. The token itself never leaves the Pi."""
+    token = cfg.RELAY_TOKEN
+    return {
+        "piste_id":       cfg.PISTE_ID,
+        "relay_url":      cfg.RELAY_URL,
+        "token_set":      bool(token),
+        "token_hint":     token[-4:] if len(token) >= 12 else "",
+        "serial_port":    cfg.SERIAL_PORT,
+        "uplink_enabled": cfg.UPLINK_ENABLED,
+        "file":           settings.settings_path(),
+        "writable":       settings.writable(),
+    }
+
+
+@app.route("/api/settings", methods=["GET"])
+def api_settings_get():
+    return jsonify(_settings_view())
+
+
+@app.route("/api/settings", methods=["POST"])
+def api_settings_set():
+    """
+    Save settings to fma21.env and apply them without a service restart.
+    Body (JSON):
+        {"piste_id": "2", "relay_url": "https://fma21-relay.onrender.com",
+         "relay_token": "...",            # empty/missing = keep current
+         "serial_port": "/dev/ttyACM0", "uplink_enabled": true}
+    The serial port is used for auto-connect at the next start; switch the
+    running port with /api/serial/open.
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    before = _effective_settings()
+    values, errors = settings.validate(body, before)
+    if errors:
+        return jsonify({"ok": False, "errors": errors}), 400
+
+    try:
+        path = settings.save(values)
+    except OSError as e:
+        log.error("Cannot save settings: %s", e)
+        return jsonify({"ok": False, "errors": {
+            "_": f"Cannot write {settings.settings_path()}: {e.strerror or e}"}}), 500
+
+    cfg.PISTE_ID       = values["FMA21_PISTE_ID"]
+    cfg.RELAY_URL      = values["FMA21_RELAY_URL"]
+    cfg.RELAY_TOKEN    = values["FMA21_RELAY_TOKEN"]
+    cfg.SERIAL_PORT    = values["FMA21_SERIAL_PORT"]
+    cfg.UPLINK_ENABLED = values["FMA21_UPLINK_ENABLED"] == "1"
+    log.info("Settings saved to %s (piste=%s, relay=%s)", path, cfg.PISTE_ID, cfg.RELAY_URL or "-")
+
+    uplink_keys = ("FMA21_PISTE_ID", "FMA21_RELAY_URL", "FMA21_RELAY_TOKEN", "FMA21_UPLINK_ENABLED")
+    if any(before[k] != values[k] for k in uplink_keys):
+        uplink.restart()
+
+    return jsonify({"ok": True, "settings": _settings_view(), "uplink": uplink.status()})
+
+
 # ════════════════════════════════════════════════════════════════
 # Entry point
 # ════════════════════════════════════════════════════════════════
@@ -295,6 +363,9 @@ if __name__ == "__main__":
             cfg.PARITY, cfg.STOPBITS, cfg.TIMEOUT, retry=True,
         )
         log.info("Auto-connect %s: %s", cfg.SERIAL_PORT, msg)
+
+    # Push live state to the remote relay (no-op if not configured)
+    uplink.start()
 
     # threaded=True is required for SSE with multiple clients
     app.run(host="0.0.0.0", port=cfg.HTTP_PORT, debug=cfg.DEBUG, threaded=True)

@@ -2,7 +2,7 @@
 
 import unittest
 
-from parser import parse_raw_frame
+from fma_parser import parse_raw_frame
 
 STX, SEP, ETX = b"\x01", b"\x02", b"\x04"
 

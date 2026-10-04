@@ -1,12 +1,19 @@
 [Unit]
-Description=FMA21 Fencing Scoreboard Server
-After=network.target
+Description=FMA21 Fencing Scoreboard (edge)
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Type=simple
 User=admin
-WorkingDirectory=/home/admin/fma21_server
-ExecStart=/usr/bin/python3 /home/admin/fma21_server/app.py
+WorkingDirectory=/home/admin/fencing_data/edge
+# Settings saved from /admin → /var/lib/fma21/fma21.env (created by systemd,
+# owned by User=, passed to the app as $STATE_DIRECTORY)
+StateDirectory=fma21
+StateDirectoryMode=0700
+# Optional defaults; values saved from /admin take precedence
+EnvironmentFile=-/etc/fma21.env
+ExecStart=/usr/bin/python3 /home/admin/fencing_data/edge/app.py
 Restart=always
 RestartSec=5
 SupplementaryGroups=dialout

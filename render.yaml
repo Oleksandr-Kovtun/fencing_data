@@ -1,0 +1,28 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repository.
+# Switch plan to "starter" for tournaments (free instances sleep after
+# ~15 min without traffic; a connected Pi keeps it awake).
+services:
+  - type: web
+    name: fma21-relay
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r relay/requirements.txt
+    # Exactly one process: piste state is kept in memory
+    startCommand: uvicorn app:app --app-dir relay --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips '*'
+    healthCheckPath: /healthz
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - relay/**
+        - web/**
+        - render.yaml
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      # Shared secret for the Pis. Render generates it; copy it from
+      # Dashboard → fma21-relay → Environment into /etc/fma21.env on each Pi.
+      - key: RELAY_TOKEN
+        generateValue: true
+      - key: MAX_PISTES
+        value: "32"

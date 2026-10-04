@@ -4,3 +4,7 @@ __pycache__/
 venv/
 .DS_Store
 .vscode/
+
+# Local settings written by /admin during development
+edge/fma21.env
+edge/.fma21.env.*

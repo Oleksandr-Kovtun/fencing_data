@@ -15,6 +15,13 @@ import logging
 
 log = logging.getLogger("fma21.state")
 
+DEFAULT_NAMES = {
+    "left_name":  "LEFT",
+    "left_nat":   "",
+    "right_name": "RIGHT",
+    "right_nat":  "",
+}
+
 
 class CompetitionState:
 
@@ -66,6 +73,9 @@ class CompetitionState:
 
         self.raw_hex: str = ""
 
+        # Athlete names (set from the admin panel, not by the FMA21)
+        self.names: dict = dict(DEFAULT_NAMES)
+
     def update(self, parsed: dict):
         """
         Merge a parsed frame into state.
@@ -116,6 +126,20 @@ class CompetitionState:
                 self._piste              = parsed.get("_piste", self._piste)
 
         self.broadcast("state", self.to_dict())
+
+    def set_names(self, **names) -> dict:
+        """Update athlete names (unknown keys ignored) and broadcast the new state."""
+        with self._lock:
+            for key in DEFAULT_NAMES:
+                if key in names and names[key] is not None:
+                    self.names[key] = str(names[key])[:32]
+            result = dict(self.names)
+        self.broadcast("state", self.to_dict())
+        return result
+
+    def get_names(self) -> dict:
+        with self._lock:
+            return dict(self.names)
 
     def set_connected(self, connected: bool, port: str = "", reconnecting: bool = False):
         with self._lock:
@@ -176,6 +200,8 @@ class CompetitionState:
                 "timer_mm":       self._timer_mm_int,
                 "timer_ss":       self._timer_ss_int,
                 "timer_dc":       self._timer_dc_str,
+
+                "names":          dict(self.names),
             }
 
     def add_listener(self) -> queue.Queue:
@@ -192,16 +218,26 @@ class CompetitionState:
         log.debug("SSE listener removed (total: %d)", len(self._listeners))
 
     def broadcast(self, event: str, data: dict):
+        """
+        Push an event to every listener. A slow listener whose queue is full
+        loses its oldest event instead of being dropped: dropping it would
+        leave its SSE stream (or the uplink) silently frozen on heartbeats.
+        Disconnected clients unregister themselves via remove_listener().
+        """
         msg = (event, data)
         with self._lock:
-            dead = []
             for q in self._listeners:
                 try:
                     q.put_nowait(msg)
                 except queue.Full:
-                    dead.append(q)
-            for q in dead:
-                self._listeners.remove(q)
+                    try:
+                        q.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        q.put_nowait(msg)
+                    except queue.Full:
+                        pass
 
 
 competition_state = CompetitionState()

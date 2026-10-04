@@ -1,6 +1,6 @@
 """
-parser.py — FMA21 / ST MTS600V2 protocol parser
-=================================================
+fma_parser.py — FMA21 / ST MTS600V2 protocol parser
+=====================================================
 
 The device sends three message types over RS485, each as a continuous
 byte stream. Non-printable bytes act as field separators.
