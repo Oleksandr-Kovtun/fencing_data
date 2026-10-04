@@ -12,6 +12,7 @@ import unittest
 
 import httpx
 import uvicorn
+import websocket
 
 from tests._load import TOKEN, edge_path, load_relay
 
@@ -133,6 +134,58 @@ class EndToEndTest(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.piste("r2")["edge_online"]))
         self.assertTrue(wait_for(lambda: not self.piste("r1")["edge_online"]))
         self.assertEqual(self.piste("r2")["m3_score_right"], "012")   # snapshot resent
+
+    def test_overview_stream_reports_offline_fast(self):
+        """
+        /api/stream (the "/" page): a clean disconnect is reported at once,
+        a silent one (pulled cable) within EDGE_TIMEOUT + sweep interval.
+        """
+        with httpx.stream("GET", f"{self.base}/api/stream", timeout=10) as r:
+            lines = r.iter_lines()
+
+            def next_event():
+                event = None
+                for line in lines:
+                    if line.startswith("event: "):
+                        event = line[7:]
+                    elif line.startswith("data: ") and event in ("pistes", "piste"):
+                        return event, json.loads(line[6:])
+
+            self.assertEqual(next_event()[0], "pistes")
+
+            # Clean disconnect: uplink stopped
+            _, up = self.make_uplink(piste="clean")
+            up.start()
+            ev, s = next_event()
+            self.assertEqual((ev, s["piste_id"], s["edge_online"]), ("piste", "clean", True))
+            t0 = time.time()
+            up.stop()
+            while True:
+                ev, s = next_event()
+                if s["piste_id"] == "clean" and not s["edge_online"]:
+                    break
+            self.assertLess(time.time() - t0, 1.0)
+
+            # Silent disconnect: socket stays open, nothing is sent any more
+            ws = websocket.create_connection(
+                f"ws://127.0.0.1:{self.port}/ingest/silent",
+                header=[f"Authorization: Bearer {TOKEN}"])
+            self.addCleanup(ws.close)
+            ws.send(json.dumps({"type": "state", "data": {"m3_score_left": "4"}}))
+            while True:
+                ev, s = next_event()
+                if s["piste_id"] == "silent" and s.get("m3_score_left") == "4":
+                    break
+            t0 = time.time()
+            while True:
+                ev, s = next_event()
+                if s["piste_id"] == "silent" and not s["edge_online"]:
+                    break
+            took = time.time() - t0
+            timeout = self.relay.EDGE_TIMEOUT
+            self.assertGreaterEqual(took, timeout - 0.2)
+            self.assertLess(took, timeout + self.relay.SWEEP_INTERVAL + 0.5)
+            self.assertEqual(s["m3_score_left"], "4")     # last score kept
 
     def test_identical_frames_are_not_resent(self):
         state, up = self.make_uplink(piste="dedupe")

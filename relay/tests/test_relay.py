@@ -80,6 +80,28 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(r.headers["access-control-allow-origin"], "*")
         self.assertTrue(self.client.get("/healthz").json()["ok"])
 
+    def test_silent_pi_marked_offline_by_watchdog(self):
+        """Cable pulled: no disconnect arrives, only silence."""
+        with self.client.websocket_connect("/ingest/01", headers=AUTH) as ws:
+            ws.send_json({"type": "state", "data": STATE})
+            ws.send_json({"type": "ping"}); ws.receive_json()
+            p = self.relay.hub.get("01")
+            self.assertTrue(p.edge_online)
+
+            timeout = self.relay.EDGE_TIMEOUT
+            self.assertEqual(timeout, 3.0)
+
+            # Recent heartbeat: nothing happens
+            self.assertEqual(self.relay.sweep_stale(now=p.last_seen + timeout - 0.5), [])
+
+            # Silence longer than EDGE_TIMEOUT
+            q = asyncio.Queue(maxsize=16)
+            p.subscribers.add(q)
+            dropped = self.relay.sweep_stale(now=p.last_seen + timeout + 0.1)
+            self.assertEqual(dropped, ["01"])
+            self.assertFalse(self.client.get("/api/pistes/01/state").json()["edge_online"])
+            self.assertIn('"edge_online": false', q.get_nowait())   # viewers told at once
+
     def test_slow_subscriber_keeps_latest(self):
         p = self.relay.hub.get("1", create=True)
         q = asyncio.Queue(maxsize=16)

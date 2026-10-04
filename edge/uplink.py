@@ -10,7 +10,7 @@ without port forwarding.
 
 Messages (JSON, Pi → relay):
     {"type": "state", "data": {...CompetitionState.to_dict()...}}
-    {"type": "ping"}
+    {"type": "ping"}                     every UPLINK_PING_INTERVAL (1 s)
 
 Behaviour:
   - on (re)connect the full current state is sent immediately;
@@ -196,7 +196,7 @@ class Uplink:
             # dropped it) that send() alone would not notice for minutes.
             self._read_incoming(ws)
             now = time.time()
-            if now - self._last_rx > 3 * interval:
+            if now - self._last_rx > max(self._cfg.UPLINK_DEAD_AFTER, 3 * interval):
                 raise ConnectionError(f"no response from relay for {now - self._last_rx:.0f} s")
             if now - last_ping >= interval:
                 self._send(ws, {"type": "ping"})

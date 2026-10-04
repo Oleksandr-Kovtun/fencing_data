@@ -78,19 +78,56 @@ function card(id, s) {
   return a;
 }
 
-async function refresh() {
+// Live view: one SSE stream for all pistes; polling only while it is down
+const pistes = {};
+
+function render() {
+  const ids = Object.keys(pistes).sort((a, b) => {
+    const na = /^\d+$/.test(a), nb = /^\d+$/.test(b);
+    if (na && nb) return parseInt(a, 10) - parseInt(b, 10);
+    if (na !== nb) return na ? -1 : 1;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  grid.replaceChildren(...ids.map(id => card(id, pistes[id])));
+  empty.hidden = ids.length > 0;
+}
+
+let pollTimer = null;
+async function poll() {
   try {
     const r = await fetch('/api/state', { cache: 'no-store' });
     if (r.ok) {
-      const pistes = (await r.json()).pistes || {};
-      const ids = Object.keys(pistes);
-      grid.replaceChildren(...ids.map(id => card(id, pistes[id])));
-      empty.hidden = ids.length > 0;
+      const all = (await r.json()).pistes || {};
+      for (const k of Object.keys(pistes)) if (!(k in all)) delete pistes[k];
+      Object.assign(pistes, all);
+      render();
     }
   } catch (_) {}
-  setTimeout(refresh, 2000);
 }
-refresh();
+
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('pistes', e => {
+    clearInterval(pollTimer); pollTimer = null;
+    const all = JSON.parse(e.data);
+    for (const k of Object.keys(pistes)) delete pistes[k];
+    Object.assign(pistes, all);
+    render();
+  });
+  es.addEventListener('piste', e => {
+    const s = JSON.parse(e.data);
+    pistes[s.piste_id] = s;
+    render();
+  });
+  es.onerror = () => {
+    es.close();
+    if (!pollTimer) pollTimer = setInterval(poll, 2000);
+    setTimeout(connect, 3000);
+  };
+}
+
+poll();
+connect();
 </script>
 </body>
 </html>

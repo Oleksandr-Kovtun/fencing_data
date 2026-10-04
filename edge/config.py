@@ -87,9 +87,15 @@ class Config:
 
     UPLINK_ENABLED : bool  = _get_bool("FMA21_UPLINK_ENABLED", True)
 
-    # Keepalive while nothing changes (also keeps the free Render
-    # instance from spinning down while the Pi is online)
-    UPLINK_PING_INTERVAL : float = 10.0
+    # Heartbeat to the relay. The relay shows the piste offline after
+    # EDGE_TIMEOUT (3 s) without any message, so a pulled cable or power
+    # cut is visible to viewers within ~3 s. ~15 bytes per ping.
+    # Also keeps a free Render instance from spinning down.
+    UPLINK_PING_INTERVAL : float = 1.0
+
+    # Reconnect when the relay has not answered for this long
+    # (half-open TCP after the venue network dropped the connection)
+    UPLINK_DEAD_AFTER    : float = 10.0
 
     # Max backoff between reconnect attempts. A sleeping free Render
     # instance needs ~30-60 s to wake up, so attempts keep going.
