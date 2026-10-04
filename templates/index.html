@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FMA21 Scoreboard</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d0d0d;
+  --red-side:#b50008;
+  --green-side:#006b28;
+  --amber:#f5a800;
+  --card-w:90px;
+  --card-h:126px;
+  --bar-h:72px;
+  --font:'Arial Black','Arial',sans-serif;
+}
+html,body{width:100%;height:100%;background:var(--bg);color:#fff;
+  font-family:var(--font);overflow:hidden}
+
+.board{display:grid;grid-template-rows:var(--bar-h) var(--bar-h) auto 1fr auto;height:100vh}
+
+/* ROW 1: lamps — exact same height as name bar */
+.lamps-row{
+  display:grid;
+  grid-template-columns:1fr 44px 1fr;
+  align-items:stretch;
+  background:var(--bg);
+  height:var(--bar-h);
+  padding-bottom:8px;
+}
+.lamp-group{display:flex;gap:0;height:100%}
+.lamp{
+  flex:1;height:100%;
+  background:#1c1c1c;border:none;
+  border-right:3px solid var(--bg);
+  transition:all .2s;min-width:0;
+}
+.lamp-group.right .lamp{border-right:none;border-left:3px solid var(--bg)}
+.lamp.on-red  {background:#dd0000;box-shadow:0 0 18px #dd0000}
+.lamp.on-green{background:#009900;box-shadow:0 0 18px #009900}
+.lamp.on-white{background:#cccccc;box-shadow:0 0 12px #ccc}
+.lamp-c{background:#1c1c1c;transition:all .2s}
+.lamp-c.on-white{background:#cccccc;box-shadow:0 0 12px #ccc}
+
+/* ROW 2: athlete name bars */
+.ath-row{display:grid;grid-template-columns:1fr 180px 1fr;height:var(--bar-h)}
+.ath-bar{
+  display:flex;align-items:center;padding:0 20px;height:100%;
+  font-size:clamp(16px,2.2vw,28px);font-family:var(--font);
+  font-weight:900;text-transform:uppercase;letter-spacing:.04em;
+}
+.ath-bar.left {background:var(--red-side);justify-content:flex-start;gap:10px}
+.ath-bar.right{background:var(--green-side);justify-content:flex-end;gap:10px}
+.ath-bar .nat{font-size:.72em;opacity:.8}
+.meta-top{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:#161616;height:100%;
+}
+.timer-row{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  padding:80px 0 0; /* HERE */ 
+  background:var(--bg);
+}
+.meta-piste{font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.06em}
+.meta-round-top{font-size:12px;color:#888;font-weight:900}
+
+/* ROW 3: main body */
+.main-row{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  min-height:0;
+}
+.side{
+  display:flex;
+  flex-direction:column;
+  justify-content:top;  /* HERE */
+  align-items:center;
+  height:100%;
+  padding:12px 0 12px;
+  position:relative;
+}
+
+/* Score padding-left/right = one card width from edge */
+.score-num{
+  font-family:var(--font);
+  font-size:clamp(8rem,26vw,20rem);
+  font-weight:900;
+  padding:10px 0 80px;
+  justyfy-content:top; /* HERE */
+  line-height:1;
+  letter-spacing:-.02em;
+  color:#fff;
+}
+.side.left  .score-num{text-align:left; padding-left:var(--card-w)}
+.side.right .score-num{text-align:right;padding-right:var(--card-w)}
+
+@keyframes scFlash{0%{color:var(--amber);transform:scale(1.06)}100%{color:#fff;transform:scale(1)}}
+.score-num.flash{animation:scFlash .45s ease-out forwards}
+
+/* Cards offset from edge by one card width */
+.cards-zone{
+  position:absolute;
+  bottom:40px;
+  display:flex;
+  align-items:flex-end;
+  gap:4px;
+}
+.side.left  .cards-zone{left:var(--card-w);  flex-direction:row}
+.side.right .cards-zone{right:var(--card-w); flex-direction:row}
+
+.c-yellow,.c-red-wrap,.c-white-big{
+  width:var(--card-w);height:var(--card-h);
+  border-radius:8px;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+}
+.c-yellow   {background:var(--amber);border:4px solid #c87a00}
+.c-white-big{background:#d0d0d0;border:4px solid #999}
+.c-red-wrap {background:#cc1111;border:4px solid #991010}
+.c-red-wrap span{color:#fff;font-size:52px;font-weight:900;font-family:var(--font);line-height:1}
+.card-hidden{display:none}
+
+/* Center column timer lower, bigger */
+.center-col{
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:8px;
+  padding-top:0; /* HERE */
+}
+.timer-display{
+  font-family:var(--font);
+  font-size:clamp(5rem,12vw,11rem);
+  font-weight:900;letter-spacing:.05em;
+  line-height:1;white-space:nowrap;
+  text-align:center;transition:color .3s;
+}
+.timer-display.running{color:#ffffff}
+.timer-display.stopped{color:#00e5ff}
+.timer-display.urgent {color:#f87171}
+
+.round-label{
+  font-family:var(--font);font-size:clamp(12px,1.6vw,20px);
+  font-weight:900;color:#aaa;letter-spacing:.06em;text-align:center;
+}
+.prio-dot{
+  width:16px;height:16px;border-radius:50%;
+  background:#2a2a2a;transition:background .3s;margin-top:4px;
+}
+.prio-dot.pl{background:var(--red-side)}
+.prio-dot.pr{background:var(--green-side)}
+
+/* Status bar */
+.status-bar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:5px 16px;background:#111;border-top:1px solid #222;gap:12px;
+}
+.conn-dot{width:7px;height:7px;border-radius:50%;background:#333;
+  display:inline-block;margin-right:5px;vertical-align:middle;transition:background .3s}
+.conn-dot.on{background:#4ade80}
+.conn-text{font-size:11px;color:#666}
+.live-badge{display:none;font-size:10px;font-weight:900;color:#ef4444;
+  letter-spacing:.06em;animation:blink 1.2s infinite}
+.live-badge.active{display:inline}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+.raw-hex{font-family:monospace;font-size:10px;color:#333;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48%}
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- ROW 1: lamps — same height as name bar -->
+  <div class="lamps-row">
+    <div class="lamp-group left">
+      <div class="lamp" id="lR0"></div>
+      <div class="lamp" id="lR1"></div>
+    </div>
+    <div class="lamp-c" id="lC"></div>
+    <div class="lamp-group right">
+      <div class="lamp" id="lG0"></div>
+      <div class="lamp" id="lG1"></div>
+    </div>
+  </div>
+
+  <!-- ROW 2: athlete name bars -->
+  <div class="ath-row">
+    <div class="ath-bar left">
+      <span id="nameLeft">LEFT</span>
+      <span class="nat" id="natLeft"></span>
+    </div>
+    <div class="meta-top">
+      <span class="meta-piste"     id="metaPiste">Piste -</span>
+      <span class="meta-round-top" id="metaRoundTop"></span>
+    </div>
+    <div class="ath-bar right">
+      <span class="nat" id="natRight"></span>
+      <span id="nameRight">RIGHT</span>
+    </div>
+  </div>
+  
+  <!-- TIMER ROW -->
+  <div class="timer-row">
+    <div class="timer-display" id="timerDisplay">--:--</div>
+    <div class="round-label"   id="roundLabel">Round -</div>
+    <div class="prio-dot"      id="prioDot"></div>
+  </div>
+
+  <!-- ROW 3: main body -->
+  <div class="main-row">
+
+    <!-- LEFT (red) -->
+    <div class="side left">
+      <div class="score-num" id="scoreLeft">0</div>
+      <div class="cards-zone">
+        <div class="c-yellow    card-hidden" id="ycL"></div>
+        <div class="c-red-wrap  card-hidden" id="rcL"><span id="rcLn">1</span></div>
+        <div class="c-white-big card-hidden" id="wbL"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT (green) -->
+    <div class="side right">
+      <div class="score-num" id="scoreRight">0</div>
+      <div class="cards-zone">
+        <div class="c-white-big card-hidden" id="wbR"></div>
+        <div class="c-red-wrap  card-hidden" id="rcR"><span id="rcRn">1</span></div>
+        <div class="c-yellow    card-hidden" id="ycR"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ROW 4: status bar -->
+  <div class="status-bar">
+    <div>
+      <span class="conn-dot" id="connDot"></span>
+      <span class="conn-text" id="connText">No connection</span>
+    </div>
+    <span class="live-badge" id="liveBadge">LIVE</span>
+    <span class="raw-hex"    id="rawHex"></span>
+  </div>
+
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const show = (id, v) => $(id).classList.toggle('card-hidden', !v);
+
+let prevL = null, prevR = null;
+
+function updateScore(id, val, isLeft) {
+  const el = $(id);
+  const prev = isLeft ? prevL : prevR;
+  el.textContent = val;
+  if (prev !== null && val !== prev) {
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
+  if (isLeft) prevL = val; else prevR = val;
+}
+
+function applyNames(names) {
+  if (!names) return;
+  if (names.left_name  !== undefined) $('nameLeft').textContent  = names.left_name  || 'LEFT';
+  if (names.right_name !== undefined) $('nameRight').textContent = names.right_name || 'RIGHT';
+  if (names.left_nat   !== undefined) $('natLeft').textContent   = names.left_nat   || '';
+  if (names.right_nat  !== undefined) $('natRight').textContent  = names.right_nat  || '';
+}
+
+function applyState(s) {
+  if (!s) return;
+
+  const td = $('timerDisplay');
+  const running     = s.timer_running;
+  const mm          = s.timer_mm || 0;
+  const ss          = s.timer_ss || 0;
+  const dc          = s.timer_dc || '';
+  const underMinute = running && mm === 0;
+  if (underMinute && dc !== '') {
+    td.textContent = String(ss).padStart(2,'0') + '.' + dc.trim();
+  } else {
+    td.textContent = s.timer_display || '--:--';
+  }
+  td.className = 'timer-display ' + (running ? (underMinute ? 'urgent' : 'running') : 'stopped');
+
+  updateScore('scoreLeft',  parseInt(s.m3_score_left,  10) || 0, true);
+  updateScore('scoreRight', parseInt(s.m3_score_right, 10) || 0, false);
+
+  const period = s.m3_period || '0';
+  const roundTxt = period !== '0' ? 'Round ' + parseInt(period, 10) : 'Round -';
+  $('roundLabel').textContent   = roundTxt;
+  $('metaRoundTop').textContent = roundTxt;
+  if (s.piste) $('metaPiste').textContent = 'Piste ' + s.piste;
+
+  const yL = parseInt(s.m3_yellow_card_left,  10) || 0;
+  const rL = parseInt(s.m3_red_card_left,     10) || 0;
+  const yR = parseInt(s.m3_yellow_card_right, 10) || 0;
+  const rR = parseInt(s.m3_red_card_right,    10) || 0;
+  show('ycL', yL > 0); show('rcL', rL > 0); $('rcLn').textContent = rL;
+  show('ycR', yR > 0); show('rcR', rR > 0); $('rcRn').textContent = rR;
+
+  const R  = s.m1_lights_red         === '1';
+  const G  = s.m1_lights_green       === '1';
+  const WR = s.m1_lights_white_right === '1';
+  const WL = s.m1_lights_white_left  === '1';
+  show('wbR', WR); show('wbL', WL);
+  ['lR0','lR1'].forEach(id => $(id).className = 'lamp' + (R ? ' on-red'   : ''));
+  $('lC').className = 'lamp-c' + ((WR||WL) ? ' on-white' : '');
+  ['lG0','lG1'].forEach(id => $(id).className = 'lamp' + (G ? ' on-green' : ''));
+
+  const prio = s.m3_priority || '0';
+  $('prioDot').className = 'prio-dot'
+    + (prio==='L'||prio==='l' ? ' pl' : prio==='R'||prio==='r' ? ' pr' : '');
+
+  $('rawHex').textContent = s.raw_hex ? s.raw_hex.slice(0,64) : '';
+  $('liveBadge').className = 'live-badge active';
+  if (s.connected !== undefined) setConn(s.connected, s.port || '', s.reconnecting);
+}
+
+function setConn(ok, port, reconnecting) {
+  $('connDot').className   = 'conn-dot' + (ok ? ' on' : '');
+  $('connText').textContent = ok ? 'RS485: ' + port
+                            : reconnecting ? 'RS485: reconnecting…' : 'No connection';
+  if (!ok) $('liveBadge').className = 'live-badge';
+}
+
+async function loadNames() {
+  try { const r = await fetch('/api/names'); if (r.ok) applyNames(await r.json()); } catch(_) {}
+}
+
+let pollTimer = null;
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('state',  e => { clearInterval(pollTimer); pollTimer=null; applyState(JSON.parse(e.data)); });
+  es.addEventListener('serial', e => { const s=JSON.parse(e.data); setConn(s.connected, s.port||'', s.reconnecting); });
+  es.addEventListener('names',  e => applyNames(JSON.parse(e.data)));
+  es.addEventListener('device_error', e => { try{console.warn(JSON.parse(e.data).message);}catch(_){} });
+  es.addEventListener('heartbeat', ()=>{});
+  es.onerror = () => {
+    es.close();
+    if (!pollTimer) pollTimer = setInterval(async()=>{
+      try{const r=await fetch('/api/state');if(r.ok)applyState(await r.json());}catch(_){}
+    }, 500);
+    setTimeout(connectSSE, 3000);
+  };
+}
+
+(async()=>{
+  try{const r=await fetch('/api/state');if(r.ok)applyState(await r.json());}catch(_){}
+  await loadNames();
+  connectSSE();
+})();
+</script>
+</body>
+</html>

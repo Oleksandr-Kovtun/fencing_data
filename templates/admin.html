@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FMA21 Admin</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0f1117;--surf:#181c27;--surf2:#1e2333;--border:#2a3045;
+  --text:#e2e8f0;--muted:#64748b;--accent:#3b82f6;
+  --green:#22c55e;--red:#ef4444;--amber:#f59e0b;
+  --red-side:#b50008;--green-side:#006b28;
+  --mono:'JetBrains Mono','Consolas',monospace;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:var(--bg);color:var(--text);padding:24px 20px;max-width:900px;margin:0 auto}
+h1{font-size:18px;font-weight:600;margin-bottom:4px}
+.sub{font-size:12px;color:var(--muted);margin-bottom:24px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.card{background:var(--surf);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:14px}
+.sec-title{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin-bottom:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:11px;color:var(--muted)}
+select,input[type=text]{
+  background:var(--surf2);border:1px solid var(--border);border-radius:7px;
+  color:var(--text);font-size:13px;padding:7px 10px;outline:none;
+  font-family:var(--mono);transition:border-color .15s;min-width:130px;
+}
+select:focus,input:focus{border-color:var(--accent)}
+button{
+  cursor:pointer;border:1px solid var(--border);border-radius:7px;
+  padding:8px 16px;font-size:13px;font-weight:500;
+  background:var(--surf2);color:var(--text);transition:all .15s;
+}
+button:hover{border-color:#475569}
+button:disabled{opacity:.4;cursor:default}
+.btn-primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-primary:hover:not(:disabled){background:#2563eb}
+.btn-danger{background:#7f1d1d;color:#fca5a5;border-color:#991b1b}
+.btn-danger:hover:not(:disabled){background:#991b1b}
+.btn-red{background:var(--red-side);color:#fff;border-color:#8b0006}
+.btn-red:hover:not(:disabled){background:#8b0006}
+.btn-green{background:var(--green-side);color:#fff;border-color:#005020}
+.btn-green:hover:not(:disabled){background:#005020}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 12px;
+  border-radius:20px;border:1px solid var(--border);background:var(--surf2);color:var(--muted)}
+.pill.ok{color:var(--green);border-color:#166534;background:#052e16}
+.pill.err{color:var(--red);border-color:#991b1b;background:#450a0a}
+.dot{width:8px;height:8px;border-radius:50%}
+.dot.on{background:var(--green);box-shadow:0 0 5px var(--green)}
+.dot.off{background:var(--muted)}
+.status-msg{font-size:12px;min-height:18px;margin:8px 0}
+.status-msg.ok{color:var(--green)}
+.status-msg.err{color:var(--red)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stat{background:var(--surf2);border:1px solid var(--border);border-radius:8px;padding:10px 14px}
+.stat-label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:3px}
+.stat-val{font-size:20px;font-weight:600;font-family:var(--mono)}
+.log{background:#050709;border:1px solid var(--border);border-radius:8px;
+  font-family:var(--mono);font-size:11px;color:#64748b;
+  height:200px;overflow-y:auto;padding:10px 12px;line-height:1.8}
+.log .frame{color:#3b82f6}
+.log .error{color:var(--red)}
+.log .serial{color:var(--amber)}
+pre{background:#050709;border:1px solid var(--border);border-radius:8px;
+  font-family:var(--mono);font-size:11px;color:#94a3b8;
+  padding:12px;overflow-x:auto;line-height:1.6;max-height:400px;overflow-y:auto}
+.nav{display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+.nav a{font-size:13px;padding:6px 14px;border:1px solid var(--border);border-radius:7px;background:var(--surf2)}
+.nav a.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* Athlete name inputs */
+.name-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:600px){.name-grid{grid-template-columns:1fr}}
+.name-side{border-radius:10px;padding:14px 16px;border:2px solid transparent}
+.name-side.red  {background:#1a0002;border-color:#3a0005}
+.name-side.green{background:#001a06;border-color:#003a0a}
+.name-side-title{font-size:11px;font-weight:600;text-transform:uppercase;
+  letter-spacing:.08em;margin-bottom:10px}
+.name-side.red   .name-side-title{color:#f87171}
+.name-side.green .name-side-title{color:#4ade80}
+.name-side input{width:100%;margin-bottom:8px;font-size:14px;font-family:-apple-system,sans-serif}
+.name-side input::placeholder{opacity:.4}
+</style>
+</head>
+<body>
+
+<h1>FMA21 — Admin panel</h1>
+<p class="sub">Raspberry Pi RS485 Monitor &mdash; Uhlmann Fencing</p>
+
+<nav class="nav">
+  <a href="/">&#9654; Scoreboard</a>
+  <a href="/admin" class="active">&#9881; Admin</a>
+  <a href="/api/state" target="_blank">&#123;&#125; JSON API</a>
+</nav>
+
+<!-- Athletes names -->
+<div class="card">
+  <div class="sec-title">Athlete names</div>
+  <div class="name-grid">
+    <div class="name-side red">
+      <div class="name-side-title">&#9632; Red side (left)</div>
+      <input type="text" id="leftName" placeholder="Athlete name" maxlength="24">
+      <input type="text" id="leftNat"  placeholder="NAT" maxlength="6" style="max-width:100px">
+    </div>
+    <div class="name-side green">
+      <div class="name-side-title">&#9632; Green side (right)</div>
+      <input type="text" id="rightName" placeholder="Athlete name" maxlength="24">
+      <input type="text" id="rightNat"  placeholder="NAT" maxlength="6" style="max-width:100px">
+    </div>
+  </div>
+  <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+    <button class="btn-primary" onclick="saveNames()">&#10003; Apply to scoreboard</button>
+    <button onclick="clearNames()">Clear</button>
+    <span class="status-msg" id="namesMsg" style="margin:0"></span>
+  </div>
+</div>
+
+<!-- Serial port -->
+<div class="card">
+  <div class="sec-title">RS485 Serial Port (FMA21)</div>
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+    <span class="pill" id="connPill"><span class="dot off" id="connDot"></span>Not connected</span>
+    <button onclick="refreshPorts()">&#8635; Refresh</button>
+  </div>
+  <div class="row">
+    <div class="field" style="flex:2;min-width:160px">
+      <label>Port</label>
+      <select id="portSel"><option>— scanning… —</option></select>
+    </div>
+    <div class="field">
+      <label>Baudrate</label>
+      <select id="baudSel">
+        <option>1200</option><option>2400</option>
+        <option selected>9600</option>
+        <option>19200</option><option>38400</option><option>115200</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Parity</label>
+      <select id="paritySel">
+        <option value="N">None</option>
+        <option value="E">Even</option>
+        <option value="O">Odd</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Stop bits</label>
+      <select id="stopSel">
+        <option value="1">1</option><option value="1.5">1.5</option><option value="2">2</option>
+      </select>
+    </div>
+    <div class="field">
+      <button class="btn-primary" id="btnOpen"  onclick="openPort()">&#9654; Connect</button>
+    </div>
+    <div class="field">
+      <button class="btn-danger"  id="btnClose" onclick="closePort()" disabled>&#9632; Disconnect</button>
+    </div>
+  </div>
+  <div class="status-msg" id="serialMsg"></div>
+</div>
+
+<!-- Live stats -->
+<div class="card">
+  <div class="sec-title">Stream statistics</div>
+  <div class="stats">
+    <div class="stat"><div class="stat-label">Frames received</div><div class="stat-val" id="statFrames">0</div></div>
+    <div class="stat"><div class="stat-label">Parse errors</div><div class="stat-val" id="statErrors">0</div></div>
+    <div class="stat"><div class="stat-label">Timer</div><div class="stat-val" id="statTimer">—</div></div>
+    <div class="stat"><div class="stat-label">Score</div><div class="stat-val" id="statScore">—</div></div>
+  </div>
+</div>
+
+<!-- Raw log -->
+<div class="card">
+  <div class="sec-title" style="display:flex;justify-content:space-between">
+    <span>Raw frame log</span>
+    <button onclick="clearLog()" style="font-size:11px;padding:3px 10px">Clear</button>
+  </div>
+  <div class="log" id="logBox"></div>
+</div>
+
+<!-- JSON preview -->
+<div class="card">
+  <div class="sec-title">Current JSON state (/api/state)</div>
+  <pre id="jsonPreview">{}</pre>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function nmsg(text, cls='') {
+  const el=$('namesMsg'); el.textContent=text; el.className='status-msg '+cls;
+}
+function smsg(text, cls='') {
+  const el=$('serialMsg'); el.textContent=text; el.className='status-msg '+cls;
+}
+
+async function saveNames() {
+  const body = {
+    left_name:  $('leftName').value.trim(),
+    left_nat:   $('leftNat').value.trim().toUpperCase(),
+    right_name: $('rightName').value.trim(),
+    right_nat:  $('rightNat').value.trim().toUpperCase(),
+  };
+  try {
+    const res = await fetch('/api/names', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    if (res.ok) nmsg('Applied to scoreboard', 'ok');
+    else        nmsg('Error: ' + res.status, 'err');
+  } catch(e) { nmsg('Network error', 'err'); }
+}
+
+async function clearNames() {
+  $('leftName').value = ''; $('leftNat').value = '';
+  $('rightName').value = ''; $('rightNat').value = '';
+  await fetch('/api/names', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({left_name:'LEFT', left_nat:'', right_name:'RIGHT', right_nat:''}),
+  });
+  nmsg('Cleared', 'ok');
+}
+
+async function loadNames() {
+  try {
+    const res = await fetch('/api/names');
+    if (!res.ok) return;
+    const d = await res.json();
+    $('leftName').value  = d.left_name  || '';
+    $('leftNat').value   = d.left_nat   || '';
+    $('rightName').value = d.right_name || '';
+    $('rightNat').value  = d.right_nat  || '';
+  } catch(_) {}
+}
+
+// Enter key saves names
+['leftName','leftNat','rightName','rightNat'].forEach(id =>
+  $(id).addEventListener('keydown', e => { if (e.key === 'Enter') saveNames(); })
+);
+
+function logLine(type, text) {
+  const box=$('logBox');
+  const line=document.createElement('div');
+  const ts=new Date().toLocaleTimeString('uk',{hour12:false});
+  line.className=type;
+  line.textContent=`[${ts}] ${text}`;
+  box.appendChild(line);
+  box.scrollTop=box.scrollHeight;
+  while(box.children.length>200) box.removeChild(box.firstChild);
+}
+function clearLog() { $('logBox').innerHTML=''; }
+
+function setConnected(connected, portName, reconnecting) {
+  const pill=$('connPill');
+  if(connected){
+    pill.className='pill ok';
+    pill.innerHTML='<span class="dot on"></span>';
+    pill.append(portName);
+    $('btnOpen').disabled=true; $('btnClose').disabled=false;
+  }else if(reconnecting){
+    pill.className='pill';
+    pill.innerHTML='<span class="dot off"></span>';
+    pill.append('Reconnecting ' + portName + '…');
+    $('btnOpen').disabled=true; $('btnClose').disabled=false;
+  }else{
+    pill.className='pill';
+    pill.innerHTML='<span class="dot off"></span>Not connected';
+    $('btnOpen').disabled=false; $('btnClose').disabled=true;
+  }
+}
+
+async function refreshPorts() {
+  const res=await fetch('/api/ports'); const data=await res.json();
+  const sel=$('portSel'); sel.innerHTML='';
+  if(!data.ports||data.ports.length===0){
+    sel.innerHTML='<option value="">— no ports found —</option>'; return;
+  }
+  data.ports.forEach(p=>{
+    const o=document.createElement('option');
+    o.value=p.device;
+    o.textContent=(p.likely_rs485?'* ':'') + p.device + ' — ' + p.description;
+    sel.appendChild(o);
+  });
+}
+
+async function openPort() {
+  const port=$('portSel').value;
+  if(!port){smsg('Select a port','err');return;}
+  smsg('Connecting…');
+  const res=await fetch('/api/serial/open',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({port,baudrate:parseInt($('baudSel').value),
+      parity:$('paritySel').value,stopbits:parseFloat($('stopSel').value)})
+  });
+  const data=await res.json();
+  if(data.ok){smsg(data.message,'ok');logLine('serial','Opened: '+data.port+' @ '+data.baudrate);}
+  else{smsg(data.message,'err');logLine('error','Open failed: '+data.message);}
+}
+
+async function closePort() {
+  const res=await fetch('/api/serial/close',{method:'POST'});
+  const data=await res.json();
+  smsg(data.message, data.ok?'ok':'err');
+  logLine('serial','Closed');
+}
+
+function connectSSE() {
+  const es=new EventSource('/api/stream');
+  es.addEventListener('state', e=>{
+    const s=JSON.parse(e.data);
+    $('statTimer').textContent = s.timer_display || s.m2_timer_mm+':'+s.m2_timer_ss;
+    $('statScore').textContent = (s.m3_score_left||'0')+':'+(s.m3_score_right||'0');
+    $('jsonPreview').textContent = JSON.stringify(s, null, 2);
+    logLine('frame','['+( s.m2_timer_status||'?')+'] '+
+      (s.timer_display||'--:--')+' | '+
+      (s.m3_score_left||'0')+':'+(s.m3_score_right||'0')+' | '+
+      s.raw_hex.slice(0,36)+'…');
+  });
+  es.addEventListener('serial',e=>{
+    const s=JSON.parse(e.data);
+    setConnected(s.connected, s.port||'', s.reconnecting);
+    if(s.reconnecting) logLine('error','Port lost, reconnecting…');
+  });
+  es.addEventListener('device_error',e=>{
+    try{logLine('error',JSON.parse(e.data).message);}catch(_){}
+  });
+  // Close before reconnecting, otherwise the browser's own auto-retry
+  // plus ours would stack up duplicate streams
+  es.onerror=()=>{ es.close(); setTimeout(connectSSE,3000); };
+}
+
+async function pollStats() {
+  try{
+    const res=await fetch('/api/serial/status');const s=await res.json();
+    setConnected(s.connected,s.port,s.reconnecting);
+    $('statFrames').textContent=s.frames_received;
+    $('statErrors').textContent=s.parse_errors;
+  }catch(_){}
+  setTimeout(pollStats,2000);
+}
+
+(async()=>{
+  await refreshPorts();
+  await loadNames();
+  connectSSE();
+  pollStats();
+})();
+</script>
+</body>
+</html>
